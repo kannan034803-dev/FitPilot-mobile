@@ -1,0 +1,34 @@
+buildscript {
+    ext {
+        buildToolsVersion = "37.0.0"
+        minSdkVersion = 24
+        compileSdkVersion = 37
+        targetSdkVersion = 37
+        ndkVersion = "28.2.13676358"
+        kotlinVersion = "2.3.21"
+    }
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle")
+        classpath("com.facebook.react:react-native-gradle-plugin")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin")
+    }
+}
+
+// react-native-image-picker 8.3.0 hard-codes compileSdk 35, but React Native's fbjni needs 36 or
+// later, which fails release builds. Compile it against the app's SDK instead. This must come
+// before the React Native plugin below, which configures the library projects.
+subprojects { project ->
+    if (project.name == "react-native-image-picker") {
+        project.plugins.withId("com.android.library") {
+            project.androidComponents.finalizeDsl { android ->
+                android.compileSdk = rootProject.ext.compileSdkVersion
+            }
+        }
+    }
+}
+
+apply plugin: "com.facebook.react.rootproject"

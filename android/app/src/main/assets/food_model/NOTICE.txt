@@ -1,0 +1,4 @@
+aiy_food_v1.tflite is Google's AIY Vision Classifier Food V1 (aiy/vision/classifier/food_V1/1),
+a model by Google, used unmodified. It recognises 2,023 dishes in photos.
+Licensed under the Apache License, Version 2.0 (see LICENSE-2.0.txt in this folder).
+Source: https://www.kaggle.com/models/google/aiy/tfLite/vision-classifier-food-v1
