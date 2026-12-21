@@ -12,6 +12,7 @@ export type NvidiaErrorKind =
   | 'credits'
   | 'model'
   | 'retired'
+  | 'unavailable' // the model is down on NVIDIA's side for now
   | 'invalid_request'
   | 'too_large'
   | 'busy'
@@ -32,7 +33,15 @@ export function isKeyRejected(e: unknown): boolean {
   return e instanceof NvidiaError && e.kind === 'key';
 }
 
-export function errorForStatus(status: number): NvidiaError {
+/** NVIDIA answers 400 with "DEGRADED function cannot be invoked" while a hosted model is down. */
+function isModelDown(detail: string): boolean {
+  return /DEGRADED|cannot be invoked/i.test(detail);
+}
+
+export function errorForStatus(status: number, detail = ''): NvidiaError {
+  if ((status === 400 || status === 422) && isModelDown(detail)) {
+    return new NvidiaError("NVIDIA's AI model is temporarily down. Please try again later.", 'unavailable', status);
+  }
   switch (status) {
     case 401:
     case 403:
@@ -78,6 +87,8 @@ export interface ChatOptions {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  /** Model to try once when `model` is down, retired or failing on NVIDIA's side. */
+  fallbackModel?: string;
 }
 
 async function post(path: string, apiKey: string, body: unknown, timeoutMs: number): Promise<Response> {
@@ -117,7 +128,13 @@ async function send(opts: ChatOptions, skipThinking: boolean): Promise<string> {
 
   const res = await post('/chat/completions', opts.apiKey, body, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   if (!res.ok) {
-    throw errorForStatus(res.status);
+    let detail = '';
+    try {
+      detail = await res.text();
+    } catch {
+      // no body
+    }
+    throw errorForStatus(res.status, detail);
   }
   let data: any;
   try {
@@ -145,12 +162,31 @@ async function send(opts: ChatOptions, skipThinking: boolean): Promise<string> {
  * short JSON answers this app needs, thinking added 10–50 seconds without better results. So the
  * model is asked to skip it; models that don't accept that switch get the request again without it.
  */
-export async function chatCompletion(opts: ChatOptions): Promise<string> {
+async function chatWithModel(opts: ChatOptions): Promise<string> {
   try {
     return await send(opts, true);
   } catch (e) {
     if (e instanceof NvidiaError && e.kind === 'invalid_request') {
       return send(opts, false);
+    }
+    throw e;
+  }
+}
+
+/** Errors that mean the model itself can't answer now, so another model might. */
+const MODEL_PROBLEMS: NvidiaErrorKind[] = ['unavailable', 'retired', 'model', 'server'];
+
+/**
+ * One chat request; returns the model's text. When the model is down, retired or failing on
+ * NVIDIA's side and a fallback model is given, the request is sent once more to the fallback.
+ */
+export async function chatCompletion(opts: ChatOptions): Promise<string> {
+  try {
+    return await chatWithModel(opts);
+  } catch (e) {
+    const fallback = opts.fallbackModel?.trim();
+    if (fallback && fallback !== opts.model && e instanceof NvidiaError && MODEL_PROBLEMS.includes(e.kind)) {
+      return chatWithModel({ ...opts, model: fallback });
     }
     throw e;
   }

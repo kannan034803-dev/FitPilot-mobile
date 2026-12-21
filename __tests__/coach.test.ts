@@ -1,5 +1,5 @@
 ﻿import { DEFAULT_PROFILE } from '../src/AppState';
-import { getDailyFeedback, ruleBasedFeedback } from '../src/coach';
+import { getDailyFeedback, lenientFeedbackFields, ruleBasedFeedback } from '../src/coach';
 import { DEFAULT_AI_MODEL, envConfig } from '../src/config';
 import { addDays, dateKey } from '../src/dates';
 import { DayLog, Meal } from '../src/types';
@@ -133,5 +133,30 @@ describe('dates', () => {
   it('moves across month ends', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+});
+
+describe('lenientFeedbackFields', () => {
+  it('reads a list that was never closed', () => {
+    const broken =
+      '{"summary":"Quiet day.","wins":["Slept well.","Drank water.","improvements":["Log lunch.","Walk 20 min."],"tomorrowTip":"Plan breakfast."}';
+    expect(lenientFeedbackFields(broken)).toEqual({
+      summary: 'Quiet day.',
+      wins: ['Slept well.', 'Drank water.'],
+      improvements: ['Log lunch.', 'Walk 20 min.'],
+      tomorrowTip: 'Plan breakfast.',
+    });
+  });
+
+  it('accepts a key with the wrong capital letter and a stray bracket in a string', () => {
+    const broken = '{"summary":"Ok.","wins":["Good sleep.},"improvements":["Eat \\"real\\" food.","TomorrowTip":"Rest."}';
+    const fields = lenientFeedbackFields(broken);
+    expect(fields.improvements).toEqual(['Eat "real" food.']);
+    expect(fields.tomorrowTip).toBe('Rest.');
+    expect(fields.summary).toBe('Ok.');
+  });
+
+  it('finds nothing in plain text', () => {
+    expect(lenientFeedbackFields('Sorry, I cannot help.')).toEqual({});
   });
 });

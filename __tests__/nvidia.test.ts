@@ -10,9 +10,11 @@ function answer(content: string, finishReason = 'stop') {
   } as Response;
 }
 
-function status(code: number) {
-  return { ok: code >= 200 && code < 300, status: code, json: async () => ({}) } as Response;
+function status(code: number, text = '') {
+  return { ok: code >= 200 && code < 300, status: code, json: async () => ({}), text: async () => text } as Response;
 }
+
+const DOWN = '{"status":400,"title":"Bad Request","detail":"Function id \'x\': DEGRADED function cannot be invoked"}';
 
 function sentBody(fetchSpy: jest.SpyInstance, call = 0) {
   return JSON.parse((fetchSpy.mock.calls[call][1] as RequestInit).body as string);
@@ -69,6 +71,35 @@ describe('chatCompletion', () => {
   it('explains an empty answer cut off by the token limit', async () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(answer('', 'length'));
     await expect(chatCompletion(opts)).rejects.toThrow(/ran out of room/);
+  });
+
+  it('reports a model that is down on NVIDIA\'s side', () => {
+    expect(errorForStatus(400, DOWN).kind).toBe('unavailable');
+    expect(errorForStatus(400, '{"detail":"bad field"}').kind).toBe('invalid_request');
+  });
+
+  it('does not retry a model that is down when no fallback is given', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(status(400, DOWN));
+    await expect(chatCompletion(opts)).rejects.toMatchObject({ kind: 'unavailable' });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['down', status(400, DOWN)],
+    ['retired', status(410)],
+    ['failing', status(500)],
+  ])('switches to the fallback model when the model is %s', async (_, failure) => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(failure).mockResolvedValueOnce(answer('ok'));
+    await expect(chatCompletion({ ...opts, fallbackModel: 'backup' })).resolves.toBe('ok');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(sentBody(fetchSpy, 1).model).toBe('backup');
+  });
+
+  it('does not use the fallback when the key is rejected or NVIDIA is busy', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(status(401)).mockResolvedValueOnce(status(429));
+    await expect(chatCompletion({ ...opts, fallbackModel: 'backup' })).rejects.toMatchObject({ kind: 'key' });
+    await expect(chatCompletion({ ...opts, fallbackModel: 'backup' })).rejects.toMatchObject({ kind: 'busy' });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('reports a network failure', async () => {

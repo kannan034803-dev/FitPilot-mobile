@@ -6,6 +6,12 @@ import { Profile } from './types';
 // With thinking turned off it returned good JSON feedback in about 3 seconds.
 export const DEFAULT_AI_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 
+/**
+ * Backup coach model, used automatically when the chosen model is down or retired on NVIDIA's side.
+ * Added 21 Dec 2026 when the default returned "DEGRADED function cannot be invoked"; this one answered.
+ */
+export const FALLBACK_AI_MODEL = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+
 /** Models NVIDIA has retired. A saved setting naming one of these falls back to the default. */
 export const RETIRED_AI_MODELS = ['meta/llama-3.3-70b-instruct'];
 

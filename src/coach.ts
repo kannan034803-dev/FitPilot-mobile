@@ -1,5 +1,5 @@
 import { totalsFor } from './AppState';
-import { resolveApiKey, resolveModel } from './config';
+import { FALLBACK_AI_MODEL, resolveApiKey, resolveModel } from './config';
 import { chatCompletion, NvidiaError, parseJsonObject } from './nvidia';
 import { CoachFeedback, DayLog, Profile } from './types';
 
@@ -83,12 +83,53 @@ async function askAi(
       { role: 'user', content: `Here is my day:\n${JSON.stringify(payload)}` },
     ],
     temperature: 0.4,
+    fallbackModel: FALLBACK_AI_MODEL,
   });
   return parseFeedback(content);
 }
 
+const FEEDBACK_KEYS = ['summary', 'wins', 'improvements', 'tomorrowTip'] as const;
+
+/**
+ * Reads feedback from JSON that is slightly broken. Smaller models sometimes forget to close a
+ * list, as in `["a","b","improvements":["c"]`. Each field is taken as the quoted strings between
+ * its key and the next key.
+ */
+export function lenientFeedbackFields(content: string): Partial<Record<keyof FeedbackBody, unknown>> {
+  const text = content.replace(/<think>[\s\S]*?<\/think>/g, '');
+  const keyPattern = new RegExp(`"(${FEEDBACK_KEYS.join('|')})"\\s*:`, 'gi');
+  const found = [...text.matchAll(keyPattern)];
+  const fields: Partial<Record<keyof FeedbackBody, unknown>> = {};
+  found.forEach((match, i) => {
+    const key = FEEDBACK_KEYS.find(k => k.toLowerCase() === match[1].toLowerCase())!;
+    if (key in fields) {
+      return;
+    }
+    const start = match.index! + match[0].length;
+    const end = i + 1 < found.length ? found[i + 1].index! : text.length;
+    const strings: string[] = [];
+    for (const m of text.slice(start, end).matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+      try {
+        const value = JSON.parse(`"${m[1]}"`);
+        if (typeof value === 'string' && value.trim()) {
+          strings.push(value.trim());
+        }
+      } catch {
+        // skip a string that isn't valid JSON
+      }
+    }
+    fields[key] = key === 'wins' || key === 'improvements' ? strings : strings[0];
+  });
+  return fields;
+}
+
 function parseFeedback(content: string): FeedbackBody {
-  const parsed = parseJsonObject(content) as Partial<Record<keyof FeedbackBody, unknown>>;
+  let parsed: Partial<Record<keyof FeedbackBody, unknown>>;
+  try {
+    parsed = parseJsonObject(content) as Partial<Record<keyof FeedbackBody, unknown>>;
+  } catch {
+    parsed = lenientFeedbackFields(content);
+  }
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const feedback = {
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
