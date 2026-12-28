@@ -95,6 +95,20 @@ describe('chatCompletion', () => {
     expect(sentBody(fetchSpy, 1).model).toBe('backup');
   });
 
+  it('switches to the fallback model when the model is too slow', async () => {
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            (init as RequestInit).signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      )
+      .mockResolvedValueOnce(answer('quick'));
+    await expect(chatCompletion({ ...opts, fallbackModel: 'backup', timeoutMs: 20 })).resolves.toBe('quick');
+    expect(sentBody(fetchSpy, 1).model).toBe('backup');
+  });
+
   it('does not use the fallback when the key is rejected or NVIDIA is busy', async () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(status(401)).mockResolvedValueOnce(status(429));
     await expect(chatCompletion({ ...opts, fallbackModel: 'backup' })).rejects.toMatchObject({ kind: 'key' });

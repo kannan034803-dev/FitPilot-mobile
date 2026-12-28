@@ -173,8 +173,8 @@ async function chatWithModel(opts: ChatOptions): Promise<string> {
   }
 }
 
-/** Errors that mean the model itself can't answer now, so another model might. */
-const MODEL_PROBLEMS: NvidiaErrorKind[] = ['unavailable', 'retired', 'model', 'server'];
+/** Errors that mean the model can't answer now (down, gone, failing or too slow), so another model might. */
+const MODEL_PROBLEMS: NvidiaErrorKind[] = ['unavailable', 'retired', 'model', 'server', 'timeout'];
 
 /**
  * One chat request; returns the model's text. When the model is down, retired or failing on
